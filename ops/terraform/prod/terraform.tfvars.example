@@ -1,6 +1,0 @@
-data_center_id = 13
-template_id    = 1200
-plan           = "hostingerin-vps-kvm1-inr-1m"
-
-hostname      = "hostname"
-root_password = "CHANGE_ME_STRONG_PASSWORD"
