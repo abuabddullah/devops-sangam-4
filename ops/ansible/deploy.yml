@@ -1,0 +1,91 @@
+- name: Deploy Statusboard app
+  hosts: prod
+  become: true
+
+  vars:
+    app_dir: /opt/statusboard
+
+  tasks:
+    - name: Ensure app directory exists
+      file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy compose.yaml to VPS
+      copy:
+        src: ../../app/compose.yaml
+        dest: "{{ app_dir }}/compose.yaml"
+        mode: "0644"
+
+    - name: Copy Caddyfile to VPS
+      copy:
+        src: ../../app/Caddyfile
+        dest: "{{ app_dir }}/Caddyfile"
+        mode: "0644"
+
+    - name: Sync backend (server) folder to VPS
+      synchronize:
+        src: ../../app/server/
+        dest: "{{ app_dir }}/server/"
+        recursive: true
+        delete: true
+        rsync_opts:
+          - "--exclude=node_modules"
+          - "--exclude=.git"
+          - "--exclude=dist"
+          - "--exclude=.env"
+
+    - name: Sync frontend (web) folder to VPS
+      synchronize:
+        src: ../../app/web/
+        dest: "{{ app_dir }}/web/"
+        recursive: true
+        delete: true
+        rsync_opts:
+          - "--exclude=node_modules"
+          - "--exclude=.git"
+          - "--exclude=dist"
+          - "--exclude=.env"
+          
+    - name: Ensure k6 directory exists on VPS
+      file:
+        path: "{{ app_dir }}/ops/tests/k6"
+        state: directory
+        mode: "0755"
+
+    - name: Sync k6 tests (ops/tests/k6) folder to VPS
+      synchronize:
+        src: ../../ops/tests/k6/
+        dest: "{{ app_dir }}/ops/tests/k6/"
+        recursive: true
+        delete: true
+        rsync_opts:
+          - "--exclude=.git"
+
+    - name: Write server env file
+      copy:
+        dest: "{{ app_dir }}/server/.env"
+        mode: "0600"
+        content: |
+          PORT=5000
+          CORS_ORIGIN=http://localhost:5173
+          MONGO_URI=mongodb://mongo:27017/devops_course
+          SLOW_MS=2500
+          SUBLYZER_PROXY_TARGET=https://sublyzer-backend-production.up.railway.app
+
+    - name: Build and start containers
+      shell: |
+        set -e
+        docker compose -f compose.yaml up -d --build
+      args:
+        chdir: "{{ app_dir }}"
+
+    - name: Show running containers
+      shell: docker ps
+      register: docker_ps_output
+      changed_when: false
+
+    - name: Print docker ps output
+      debug:
+        msg: "{{ docker_ps_output.stdout_lines }}"
