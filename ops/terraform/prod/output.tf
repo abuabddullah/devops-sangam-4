@@ -1,24 +1,19 @@
-output "available_plans" {
-  value = data.hostinger_vps_plans.all.plans
+output "instance_id" {
+  value       = aws_instance.prod.id
+  description = "EC2 instance ID"
 }
 
-output "available_data_centers" {
-  value = data.hostinger_vps_data_centers.all.data_centers
+output "public_ip" {
+  value       = aws_instance.prod.public_ip
+  description = "Public IPv4 address of the EC2 instance"
 }
 
-output "available_templates" {
-  value = data.hostinger_vps_templates.all.templates
+output "public_dns" {
+  value       = aws_instance.prod.public_dns
+  description = "Public DNS name of the EC2 instance"
 }
 
-
-output "vps_id" {
-  value       = hostinger_vps.prod.id
-  description = "Hostinger vps id"
-
-}
-
-output "vps_ip" {
-  value       = hostinger_vps.prod.ipv4_address
-  description = "public ipv4 hostinger"
-
+output "security_group_id" {
+  value       = aws_security_group.prod.id
+  description = "Security group ID"
 }

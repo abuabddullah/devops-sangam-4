@@ -1,33 +1,33 @@
-variable "hostinger_api_token" {
+variable "aws_region" {
   type        = string
-  description = "Hostinger API token"
-  sensitive   = true
-
+  description = "AWS region to deploy resources in"
+  default     = "ap-south-1"
 }
 
-variable "plan" {
+variable "project_name" {
   type        = string
-  description = "Hostinger VPS Plan"
-
+  description = "Project name used for tagging and naming resources"
+  default     = "statusboard"
 }
 
-variable "data_center_id" {
+variable "ami_id" {
+  type        = string
+  description = "AMI ID for the EC2 instance (Ubuntu 24.04 LTS recommended)"
+}
+
+variable "instance_type" {
+  type        = string
+  description = "EC2 instance type"
+  default     = "t3.micro"
+}
+
+variable "root_volume_size" {
   type        = number
-  description = "Hostinger data center that we want to use in this project"
+  description = "Root EBS volume size in GB"
+  default     = 30
 }
 
-variable "template_id" {
-  type        = number
-  description = "Hostinger template id that we want to use in this project"
-}
-
-variable "hostname" {
+variable "ssh_public_key" {
   type        = string
-  description = "VPS hostname"
-}
-
-variable "root_password" {
-  type        = string
-  description = "Initial password"
-  sensitive   = true
+  description = "SSH public key content to add to the EC2 instance"
 }

@@ -1,6 +1,7 @@
-data_center_id = 13
-template_id    = 1200
-plan           = "hostingerin-vps-kvm1-inr-1m"
+aws_region       = "ap-south-1"
+ami_id           = "ami-0e35ddab05955cf57"
+instance_type    = "t3.micro"
+root_volume_size = 30
+project_name     = "statusboard"
 
-hostname      = "srv1198320.hstgr.cloud"
-root_password = "Hello@@12345!"
+ssh_public_key = "PASTE_YOUR_SSH_PUBLIC_KEY_HERE"
