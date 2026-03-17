@@ -1,7 +1,2 @@
-aws_region       = "ap-south-1"
-ami_id           = "ami-0e35ddab05955cf57"   # Ubuntu 24.04 LTS ap-south-1
-instance_type    = "t3.micro"
-root_volume_size = 30
-project_name     = "statusboard"
-
-ssh_public_key = "ssh-ed25519 AAAA... your-email@example.com"
+aws_region  = "us-east-1"
+instance_id = "i-XXXXXXXXXXXXXXXXX"

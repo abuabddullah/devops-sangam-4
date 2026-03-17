@@ -1,78 +1,109 @@
-# Hostinger → AWS Migration নোট (বাংলায়)
+# AWS Migration নোট (বাংলায়)
 
-## কী কী বদলানো হলো?
+## তোমার বিদ্যমান EC2 Instance ব্যবহার করা
 
-### 1. Terraform (Infrastructure as Code)
+তুমি ইতিমধ্যে একটি EC2 instance তৈরি করেছো, তাই নতুন কিছু তৈরি করার দরকার নেই এবং **কোনো অতিরিক্ত খরচও হবে না**!
 
-আগে **Hostinger VPS** provider ব্যবহার হচ্ছিল। এখন **AWS** provider দিয়ে কাজ হবে।
+### তোমার Instance এর তথ্য
 
-| আগে (Hostinger)                     | এখন (AWS)                              |
-| ------------------------------------ | --------------------------------------- |
-| `hostinger_vps` resource             | `aws_instance` (EC2) resource           |
-| Hostinger API Token লাগতো           | AWS Access Key + Secret Key লাগবে       |
-| `data_center_id` দিয়ে location সেট  | `aws_region` দিয়ে region সেট (যেমন ap-south-1 = Mumbai) |
-| `template_id` দিয়ে OS সিলেক্ট      | `ami_id` দিয়ে OS সিলেক্ট (AMI = Amazon Machine Image) |
-| `plan` দিয়ে VPS size সেট           | `instance_type` দিয়ে size সেট (যেমন t3.micro) |
-| password দিয়ে login                 | SSH key pair দিয়ে login                 |
-
-**নতুন যা যোগ হলো:**
-- **Security Group** — এটা AWS-এর firewall। কোন port খোলা থাকবে সেটা এখানে বলে দেওয়া হয়। আমরা SSH (22), HTTP (80), HTTPS (443), Grafana (3000), Prometheus (9090), Node Exporter (9100), Uptime Kuma (3001) খুলে দিয়েছি।
-- **Key Pair** — SSH public key AWS-এ আপলোড হবে, আর private key তোমার মেশিনে থাকবে।
-- **EBS Volume** — 30 GB gp3 disk (Hostinger-এ এটা automatically plan এর সাথে আসতো)।
-
-### 2. Ansible (Server Configuration)
-
-| আগে (Hostinger)                     | এখন (AWS)                              |
-| ------------------------------------ | --------------------------------------- |
-| `ansible_user=root`                  | `ansible_user=ubuntu` (AWS Ubuntu AMI তে default user হলো `ubuntu`) |
-| `ansible_host=82.29.167.27`          | `ansible_host=YOUR_EC2_PUBLIC_IP` (terraform apply এর পর IP পাবে) |
-
-**bootstrap.yml, deploy.yml, observability.yml** — এগুলো আগের মতোই কাজ করবে! কারণ এগুলো Ubuntu server-এ Docker install করে, code deploy করে — সেটা Hostinger হোক আর AWS হোক, Ubuntu তো Ubuntu-ই!
-
-### 3. যা বদলায়নি (App, Docker, Monitoring)
-
-এগুলো **আগের মতোই** আছে, কোনো পরিবর্তন লাগেনি:
-- `app/` ফোল্ডারের সব কোড (React frontend, Node.js backend, MongoDB)
-- `compose.yaml` (Docker services)
-- `Caddyfile` (reverse proxy)
-- `ops/observability/` (Prometheus, Grafana, Node Exporter, cAdvisor, Blackbox)
-- `ops/tests/k6/` (Load testing)
-
-কারণ এগুলো Docker container-এ চলে — provider যেই হোক, container তো same!
+| বিষয়         | মান                                         |
+| ------------- | ------------------------------------------- |
+| Instance ID   | `i-006017cf9bdc7a507`                       |
+| Public IP     | `44.208.3.170`                              |
+| Region        | `us-east-1` (US East - N. Virginia)         |
+| OS            | Ubuntu 24.04 LTS                            |
+| Instance Type | `t2.medium`                                 |
+| Key Pair      | `devops` (তোমার কাছে `devops.pem` ফাইল আছে) |
 
 ---
 
-## AWS তে Deploy করার ধাপ (Step by Step)
+## কী পরিবর্তন হয়েছে (আগের তুলনায়)
 
-### ধাপ ১: AWS CLI সেটআপ
+### Terraform — এখন শুধু "দেখে", নতুন কিছু তৈরি করে না
+
+আগে Terraform দিয়ে নতুন EC2 তৈরি হতো। এখন `data "aws_instance"` ব্যবহার করা হচ্ছে — এটা শুধু তোমার বিদ্যমান instance-এর তথ্য পড়ে, কোনো resource তৈরি বা নষ্ট করে না।
+
+```
+আগে:  resource "aws_instance" "prod" { ... }  ← নতুন EC2 তৈরি করতো
+এখন:  data "aws_instance" "prod" { ... }      ← বিদ্যমান EC2 দেখে শুধু
+```
+
+### Ansible — IP এবং SSH key আপডেট হয়েছে
+
+```ini
+# আগে (Hostinger)
+statusboard ansible_host=82.29.167.27
+ansible_user=root
+ansible_ssh_private_key_file=/root/.ssh/id_ed25519
+
+# এখন (AWS)
+statusboard ansible_host=44.208.3.170
+ansible_user=ubuntu
+ansible_ssh_private_key_file=~/.ssh/devops.pem
+```
+
+> **কেন `ubuntu`?** AWS-এর Ubuntu AMI তে default user হলো `ubuntu`, root নয়।
+> **কেন `devops.pem`?** তুমি instance তৈরির সময় "devops" নামের key pair ব্যবহার করেছো।
+
+---
+
+## এখন যা করতে হবে (Step by Step)
+
+### ধাপ ১: SSH Key তোমার মেশিনে ঠিকমতো রাখো
+
+তুমি AWS থেকে `devops.pem` ফাইল download করেছিলে। সেটা `~/.ssh/` ফোল্ডারে রাখো এবং permission ঠিক করো:
+
+**Linux/Mac এ:**
 
 ```bash
-# AWS CLI install করো (যদি না থাকে)
-# https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+cp ~/Downloads/devops.pem ~/.ssh/devops.pem
+chmod 400 ~/.ssh/devops.pem
+```
 
-# AWS credentials configure করো
+**Windows এ (Git Bash বা WSL ব্যবহার করলে):**
+
+```bash
+cp /c/Users/YourName/Downloads/devops.pem ~/.ssh/devops.pem
+chmod 400 ~/.ssh/devops.pem
+```
+
+### ধাপ ২: SSH দিয়ে instance-এ connect হওয়া যাচ্ছে কিনা টেস্ট করো
+
+```bash
+ssh -i ~/.ssh/devops.pem ubuntu@44.208.3.170
+```
+
+কাজ করলে তুমি EC2-র terminal দেখতে পাবে। `exit` দিয়ে বেরিয়ে আসো।
+
+### ধাপ ৩: AWS Security Group চেক করো (পোর্ট খোলা আছে কিনা)
+
+তোমার EC2-র Security Group-এ নিচের ports **Inbound** এ খোলা থাকতে হবে:
+
+| Port | কারণ                           |
+| ---- | ------------------------------ |
+| 22   | SSH (Ansible connect করতে)     |
+| 80   | HTTP (Caddy web server)        |
+| 443  | HTTPS (Caddy SSL)              |
+| 3000 | Grafana (monitoring dashboard) |
+| 3001 | Uptime Kuma (status page)      |
+| 9090 | Prometheus                     |
+| 9100 | Node Exporter                  |
+
+AWS Console → EC2 → তোমার instance → Security tab → Security groups link → Edit inbound rules
+
+### ধাপ ৪: AWS CLI Configure করো (Terraform এর জন্য)
+
+```bash
 aws configure
-# তোমার Access Key ID, Secret Access Key, Region (ap-south-1), Output format (json) দাও
+# AWS Access Key ID: [তোমার access key]
+# AWS Secret Access Key: [তোমার secret key]
+# Default region: us-east-1
+# Default output format: json
 ```
 
-### ধাপ ২: SSH Key তৈরি করো (যদি না থাকে)
+> Access key পেতে: AWS Console → IAM → Users → তোমার user → Security credentials → Create access key
 
-```bash
-ssh-keygen -t ed25519 -C "tomar-email@example.com"
-# Enter চাপতে থাকো (default location আর no passphrase)
-
-# Public key দেখো
-cat ~/.ssh/id_ed25519.pub
-```
-
-### ধাপ ৩: Terraform tfvars আপডেট করো
-
-`ops/terraform/prod/terraform.tfvars` ফাইলে তোমার SSH public key পেস্ট করো:
-```hcl
-ssh_public_key = "ssh-ed25519 AAAA... tomar-email@example.com"
-```
-
-### ধাপ ৪: Terraform দিয়ে EC2 তৈরি করো
+### ধাপ ৫: Terraform দিয়ে instance এর তথ্য দেখো
 
 ```bash
 cd ops/terraform/prod
@@ -80,22 +111,12 @@ cd ops/terraform/prod
 # Provider download করো
 terraform init
 
-# কী কী তৈরি হবে দেখো (dry run)
+# Instance এর তথ্য দেখো (কিছুই তৈরি হবে না!)
 terraform plan
 
-# সত্যি সত্যি তৈরি করো
+# Output দেখো
 terraform apply
-# "yes" টাইপ করো
-
-# Output-এ public IP পাবে — সেটা কপি করো!
-```
-
-### ধাপ ৫: Ansible Inventory আপডেট করো
-
-`ops/ansible/inventory.ini` ফাইলে EC2-র IP বসাও:
-```ini
-[prod]
-statusboard ansible_host=<TERRAFORM_OUTPUT_থেকে_পাওয়া_IP>
+# "yes" দিলে output এ IP, DNS দেখাবে
 ```
 
 ### ধাপ ৬: Ansible দিয়ে সব Deploy করো
@@ -103,7 +124,7 @@ statusboard ansible_host=<TERRAFORM_OUTPUT_থেকে_পাওয়া_IP>
 ```bash
 cd ops/ansible
 
-# প্রথমে Docker install করো server-এ
+# প্রথমে Docker install করো server এ
 ansible-playbook bootstrap.yml
 
 # App deploy করো
@@ -113,53 +134,44 @@ ansible-playbook deploy.yml
 ansible-playbook observability.yml
 ```
 
-### ধাপ ৭: DNS আপডেট করো
+### ধাপ ৭: DuckDNS DNS আপডেট করো
 
-DuckDNS-এ গিয়ে তোমার নতুন EC2 IP সেট করো:
-- `advanceddevopscourse.duckdns.org` → নতুন EC2 IP
-- `statusadvanceddevopscourse.duckdns.org` → নতুন EC2 IP
+তোমার DuckDNS অ্যাকাউন্টে গিয়ে domain গুলোর IP `44.208.3.170` করে দাও:
 
----
+- `advanceddevopscourse.duckdns.org`
+- `statusadvanceddevopscourse.duckdns.org`
 
-## খরচের তুলনা (Cost Comparison)
-
-| Resource        | AWS Free Tier                    | Free Tier শেষ হলে (ap-south-1)  |
-| --------------- | -------------------------------- | ------------------------------- |
-| t3.micro EC2    | ১২ মাস ফ্রি (750 hrs/month)     | ~$7.6/month                     |
-| 30 GB gp3 EBS   | ১২ মাস ফ্রি (30 GB পর্যন্ত)    | ~$2.4/month                     |
-| Data Transfer   | 100 GB/month ফ্রি               | $0.09/GB পরে                    |
-
-> **টিপ:** যদি নতুন AWS অ্যাকাউন্ট হয়, তাহলে প্রথম ১ বছর t3.micro ফ্রি!
+তারপর browser এ গিয়ে দেখো কাজ করছে কিনা!
 
 ---
 
-## সমস্যা হলে (Troubleshooting)
+## সমস্যা হলে
 
-**"Permission denied" SSH-এ?**
+**"Permission denied (publickey)"**
+
 ```bash
-chmod 400 ~/.ssh/id_ed25519
-ssh -i ~/.ssh/id_ed25519 ubuntu@<EC2_IP>
+chmod 400 ~/.ssh/devops.pem
+# অথবা পথ ঠিক আছে কিনা দেখো
+ls -la ~/.ssh/devops.pem
 ```
 
-**EC2 তে connect হচ্ছে না?**
-- Security Group-এ port 22 খোলা আছে কিনা চেক করো
-- EC2 instance running state-এ আছে কিনা দেখো
-- Public IP আছে কিনা দেখো
+**Ansible "UNREACHABLE"**
 
-**Terraform apply fail করছে?**
-- `aws configure` ঠিকমতো হয়েছে কিনা চেক করো
-- AMI ID তোমার region-এ available কিনা দেখো
+- Security Group-এ port 22 খোলা আছে কিনা চেক করো
+- `ssh -i ~/.ssh/devops.pem ubuntu@44.208.3.170` manually চেষ্টা করো
+
+**Terraform "NoCredentialProviders"**
+
+- `aws configure` আবার চালাও এবং সঠিক keys দাও
 
 ---
 
-## ফাইল পরিবর্তনের সারসংক্ষেপ
+## পরিবর্তিত ফাইলের তালিকা
 
-| ফাইল | কী হলো |
-| --- | --- |
-| `ops/terraform/prod/main.tf` | Hostinger provider → AWS provider, EC2 + Security Group + Key Pair |
-| `ops/terraform/prod/variables.tf` | Hostinger variables → AWS variables |
-| `ops/terraform/prod/output.tf` | Hostinger outputs → AWS outputs (instance_id, public_ip, public_dns) |
-| `ops/terraform/prod/terraform.tfvars` | Hostinger config → AWS config |
-| `ops/terraform/prod/terraform.tfvars.example` | Updated example for AWS |
-| `ops/ansible/inventory.ini` | user: root → ubuntu, IP placeholder |
-| Old state files | মুছে ফেলা হয়েছে (.terraform/, .terraform.lock.hcl, terraform.tfstate) |
+| ফাইল                                  | কী হলো                                                    |
+| ------------------------------------- | --------------------------------------------------------- |
+| `ops/terraform/prod/main.tf`          | `resource` → `data source` (নতুন EC2 তৈরি হবে না)         |
+| `ops/terraform/prod/variables.tf`     | শুধু `aws_region` আর `instance_id` লাগবে                  |
+| `ops/terraform/prod/output.tf`        | data source থেকে IP/DNS output                            |
+| `ops/terraform/prod/terraform.tfvars` | তোমার instance ID আর region সেট করা                       |
+| `ops/ansible/inventory.ini`           | Real IP (`44.208.3.170`), user `ubuntu`, key `devops.pem` |
